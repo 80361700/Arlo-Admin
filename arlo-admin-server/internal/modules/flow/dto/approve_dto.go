@@ -156,6 +156,13 @@ type RevokeRequest struct {
 	Opinion    string `json:"opinion"`
 }
 
+// WithdrawConsentRequest 已办撤回（收回同意意见，回到待办）
+// ActorID：一期为 flow_task_actor.id；二期为 flow_his_task_actor.id（此时 HisTaskID>0）
+type WithdrawConsentRequest struct {
+	ActorID   uint64 `json:"actorId" binding:"required"`
+	HisTaskID uint64 `json:"hisTaskId"` // >0 走已归档反归档撤回
+}
+
 // TransferRequest 转交 / 管理员转办
 type TransferRequest struct {
 	TaskID      uint64 `json:"taskId" binding:"required"`
@@ -281,6 +288,9 @@ type InstanceDetail struct {
 	CanAdminTransfer bool                     `json:"canAdminTransfer"` // 流程监控：管理员转办
 	CanCc            bool                     `json:"canCc"`            // 运行时补抄送
 	CanComment       bool                     `json:"canComment"`       // 可评论
+	CanWithdraw      bool                     `json:"canWithdraw"`      // 已办撤回（同节点未流转 / 下游未人工办理）
+	WithdrawActorID  uint64                   `json:"withdrawActorId,omitempty"`
+	WithdrawHisTaskID uint64                  `json:"withdrawHisTaskId,omitempty"` // >0 表示二期已归档撤回
 	CanActivateDraft bool                     `json:"canActivateDraft"` // 暂存：正式发起
 	CanUpdateDraft   bool                     `json:"canUpdateDraft"`   // 暂存：再次保存
 	CanDeleteDraft   bool                     `json:"canDeleteDraft"`   // 暂存：删除
@@ -349,5 +359,6 @@ type InstanceListItem struct {
 	HisTaskID       uint64 `json:"hisTaskId,omitempty"`
 	ActorState      int8   `json:"actorState"`
 	IsDelegate      bool   `json:"isDelegate,omitempty"` // 当前用户作为受托人代批完成
-	Read            bool   `json:"read"`                 // 抄送是否已读（仅我收到的；其它列表恒 false）
+	CanWithdraw     bool   `json:"canWithdraw,omitempty"` // 已办撤回（同节点未流转）
+	Read            bool   `json:"read"`                   // 抄送是否已读（仅我收到的；其它列表恒 false）
 }

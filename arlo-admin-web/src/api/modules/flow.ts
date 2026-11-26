@@ -371,6 +371,8 @@ export interface ApproveInstanceListItem {
   isDelegate?: boolean
   /** 抄送是否已读（我收到的） */
   read?: boolean
+  /** 已办撤回（同节点未流转） */
+  canWithdraw?: boolean
 }
 
 export function getMyApplications(params?: ApproveListQuery) {
@@ -465,6 +467,9 @@ export interface InstanceDetail {
   canAdminTransfer?: boolean
   canCc: boolean
   canComment: boolean
+  canWithdraw?: boolean
+  withdrawActorId?: number
+  withdrawHisTaskId?: number
   secondOperatePrompt: boolean
   allowDelegate?: boolean
   taskNodeType: number
@@ -536,6 +541,11 @@ export function rejectApproveTask(data: {
 
 export function revokeApproveInstance(data: { instanceId: number; opinion?: string }) {
   return request.post('/v1/flow/approve/revoke', data)
+}
+
+/** 已办撤回：收回同意意见，回到待办（hisTaskId>0 为已归档反归档） */
+export function withdrawApproveConsent(data: { actorId: number; hisTaskId?: number }) {
+  return request.post('/v1/flow/approve/withdraw', data)
 }
 
 export function terminateApproveInstance(data: { instanceId: number; opinion?: string }) {

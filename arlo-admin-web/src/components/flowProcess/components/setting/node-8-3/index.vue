@@ -40,10 +40,7 @@ defineExpose({
 })
 
 
-props.data.node = Object.assign({
-  priorityLevel: 1,
-  conditionList: [],
-}, props.data.node)
+props.data.node = Object.assign({}, props.data.node)
 console.log("node-setting", props.data.node)
 
 

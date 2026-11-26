@@ -21,7 +21,6 @@ import (
 
 // 内置超级管理员（种子数据 id=1 / username=admin），开源演示环境不可删除或禁用。
 const builtInAdminUserID uint64 = 1
-const superAdminRoleCode = "super_admin"
 
 func isBuiltInAdmin(user *model.User) bool {
 	if user == nil {

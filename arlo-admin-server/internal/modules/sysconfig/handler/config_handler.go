@@ -156,3 +156,64 @@ func (h *ConfigHandler) Delete(c *gin.Context) {
 	}
 	response.Success(c, nil)
 }
+
+// GetInfra 基础设施配置（存储 / 短信，密钥脱敏）
+// @Summary      基础设施配置
+// @Tags         Config
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=dto.InfraResponse}
+// @Router       /sysconfig/infra [get]
+func (h *ConfigHandler) GetInfra(c *gin.Context) {
+	data, err := h.svc.GetInfra(c.Request.Context())
+	if err != nil {
+		response.Error(c, apperrors.Internal, err.Error())
+		return
+	}
+	response.Success(c, data)
+}
+
+// UpdateInfraStorage 更新文件存储配置
+// @Summary      更新文件存储
+// @Tags         Config
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        body  body  dto.UpdateStorageRequest  true  "存储配置"
+// @Success      200   {object}  response.Response
+// @Router       /sysconfig/infra/storage [put]
+func (h *ConfigHandler) UpdateInfraStorage(c *gin.Context) {
+	var req dto.UpdateStorageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.BadRequest, "参数错误")
+		return
+	}
+	if err := h.svc.UpdateStorage(c.Request.Context(), &req); err != nil {
+		response.Error(c, apperrors.BadRequest, err.Error())
+		return
+	}
+	response.Success(c, nil)
+}
+
+// UpdateInfraSMS 更新短信配置
+// @Summary      更新短信配置
+// @Tags         Config
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        body  body  dto.UpdateSMSRequest  true  "短信配置"
+// @Success      200   {object}  response.Response
+// @Router       /sysconfig/infra/sms [put]
+func (h *ConfigHandler) UpdateInfraSMS(c *gin.Context) {
+	var req dto.UpdateSMSRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.BadRequest, "参数错误")
+		return
+	}
+	if err := h.svc.UpdateSMS(c.Request.Context(), &req); err != nil {
+		response.Error(c, apperrors.BadRequest, err.Error())
+		return
+	}
+	response.Success(c, nil)
+}

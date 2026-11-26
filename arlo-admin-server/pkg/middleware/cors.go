@@ -19,13 +19,17 @@ func CORSMiddleware() gin.HandlerFunc {
 				c.Header("Vary", "Origin")
 				c.Header("Access-Control-Allow-Credentials", "true")
 			}
+			c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization, X-Requested-With")
+			c.Header("Access-Control-Expose-Headers", "Content-Length, Access-Control-Allow-Origin, Access-Control-Allow-Headers, Content-Type")
+			c.Header("Access-Control-Max-Age", "86400")
 		}
-		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization, X-Requested-With")
-		c.Header("Access-Control-Expose-Headers", "Content-Length, Access-Control-Allow-Origin, Access-Control-Allow-Headers, Content-Type")
-		c.Header("Access-Control-Max-Age", "86400")
 
 		if c.Request.Method == http.MethodOptions {
+			if allowOrigin == "" {
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
 			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}
@@ -34,27 +38,39 @@ func CORSMiddleware() gin.HandlerFunc {
 	}
 }
 
+// resolveAllowOrigin
+// - corsOrigins 为空：禁止跨域（不回 Allow-Origin）
+// - 含 "*"：允许任意 Origin
+// - 否则仅白名单中的 Origin 放行
 func resolveAllowOrigin(requestOrigin string) string {
 	origins := []string{}
 	if config.GlobalConfig != nil {
 		origins = config.GlobalConfig.Server.CorsOrigins
 	}
-	// 未配置：开发兼容 *
-	if len(origins) == 0 {
-		return "*"
-	}
+
+	normalized := make([]string, 0, len(origins))
 	for _, o := range origins {
 		o = strings.TrimSpace(o)
-		if o == "" {
-			continue
+		if o != "" {
+			normalized = append(normalized, o)
 		}
+	}
+	if len(normalized) == 0 {
+		return ""
+	}
+
+	for _, o := range normalized {
 		if o == "*" {
 			return "*"
 		}
-		if requestOrigin != "" && strings.EqualFold(o, requestOrigin) {
+	}
+	if requestOrigin == "" {
+		return ""
+	}
+	for _, o := range normalized {
+		if strings.EqualFold(o, requestOrigin) {
 			return requestOrigin
 		}
 	}
-	// 有白名单但不匹配：不回写 Allow-Origin（浏览器拦截）
 	return ""
 }

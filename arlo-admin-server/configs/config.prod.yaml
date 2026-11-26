@@ -10,14 +10,13 @@
 server:
   mode: release
   enableSwagger: false
-  # 按实际前端访问域名填写（含协议）；同源 Nginx 反代时填站点 URL
-  corsOrigins:
-    - "https://admin.example.com"
+  # 跨域：空=禁止；["*"]=全部；或指定 Origin。同域反代 /api 时建议保持空
+  corsOrigins: []
 
 database:
   host: 127.0.0.1
   # 生产务必修改
-  password: "CHANGE_ME_MYSQL_PASSWORD"
+  password: "3d0fd58be57f9a67"
 
 redis:
   host: 127.0.0.1
@@ -33,26 +32,3 @@ log:
   # 相对路径会按 --config 所在项目根解析；也可写成绝对路径，如 /www/wwwroot/arlo-admin/logs/app.log
   # filePath: logs/app.log
 
-# 本地上传目录（相对路径同样按项目根解析）。多实例请改用 OSS
-# storage:
-#   driver: local
-#   local:
-#     path: uploads/
-
-# 多实例部署请改用 OSS，并填写下方密钥
-# storage:
-#   driver: oss
-#   oss:
-#     endpoint: oss-cn-hangzhou.aliyuncs.com
-#     accessKeyId: ""
-#     accessKeySecret: ""
-#     bucketName: ""
-
-# 生产改为 aliyun 或 tencent，并填入密钥/签名/模板
-# sms:
-#   provider: aliyun
-#   aliyun:
-#     accessKeyId: ""
-#     accessKeySecret: ""
-#     signName: ""
-#     templateCode: ""

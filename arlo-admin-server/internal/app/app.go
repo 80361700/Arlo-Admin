@@ -16,11 +16,14 @@ import (
 	"arlo-admin/internal/domain/repository"
 	"arlo-admin/internal/job"
 	jobrepo "arlo-admin/internal/modules/job/repository"
+	sysconfigrepo "arlo-admin/internal/modules/sysconfig/repository"
+	sysconfigsvc "arlo-admin/internal/modules/sysconfig/service"
 	"arlo-admin/internal/router"
 	"arlo-admin/pkg/appruntime"
 	casbinpkg "arlo-admin/pkg/casbin"
 	"arlo-admin/pkg/logger"
 	"arlo-admin/pkg/sms"
+	"arlo-admin/pkg/storage"
 )
 
 type App struct {
@@ -36,6 +39,9 @@ func NewApp(configPath string, prodConfigPath string) *App {
 	}
 
 	a := &App{cfg: cfg, configPath: configPath}
+	if abs, err := filepath.Abs(configPath); err == nil {
+		config.ProjectRoot = filepath.Dir(filepath.Dir(abs))
+	}
 	a.normalizeLocalPaths()
 	return a
 }
@@ -58,6 +64,9 @@ func (a *App) resolveFromProjectRoot(p string) string {
 func (a *App) normalizeLocalPaths() {
 	a.cfg.Casbin.ModelPath = a.resolveFromProjectRoot(a.cfg.Casbin.ModelPath)
 	a.cfg.Log.FilePath = a.resolveFromProjectRoot(a.cfg.Log.FilePath)
+	if a.cfg.Storage.Local.Path == "" {
+		a.cfg.Storage.Local.Path = "uploads/"
+	}
 	if a.cfg.Storage.Driver == "" || a.cfg.Storage.Driver == "local" {
 		a.cfg.Storage.Local.Path = a.resolveFromProjectRoot(a.cfg.Storage.Local.Path)
 	}
@@ -74,11 +83,11 @@ func (a *App) Run() {
 	logger.Init(&a.cfg.Log)
 	defer logger.Sync()
 
-	// 短信渠道（mock / aliyun / tencent）
+	// 短信渠道（off / aliyun / tencent）
 	if err := sms.Init(&a.cfg.SMS); err != nil {
 		if a.cfg.Server.Mode == "debug" {
-			logger.Logger.Warn("sms init failed, fallback to mock: " + err.Error())
-			_ = sms.Init(&config.SMSConfig{Provider: "mock"})
+			logger.Logger.Warn("sms init failed, fallback to off: " + err.Error())
+			_ = sms.Init(&config.SMSConfig{Provider: "off"})
 		} else {
 			logger.Logger.Fatal("sms init failed: " + err.Error())
 		}
@@ -92,6 +101,21 @@ func (a *App) Run() {
 		defer database.CloseMySQL()
 	} else {
 		logger.Logger.Info("mysql not configured, skipping database initialization")
+	}
+
+	// 资源配置：代码默认 + DB（sys_resource_config）覆盖并热更新
+	if database.DB != nil {
+		infraSvc := sysconfigsvc.NewConfigService(sysconfigrepo.NewConfigRepository())
+		if err := infraSvc.LoadInfraFromDB(context.Background()); err != nil {
+			logger.Logger.Warn("load infra from db failed, using defaults: " + err.Error())
+			if err := storage.Default.Apply(&a.cfg.Storage); err != nil {
+				logger.Logger.Warn("storage apply failed: " + err.Error())
+			}
+		} else {
+			logger.Logger.Info("infra config loaded from db (with code defaults)")
+		}
+	} else if err := storage.Default.Apply(&a.cfg.Storage); err != nil {
+		logger.Logger.Warn("storage apply failed: " + err.Error())
 	}
 
 	// Initialize Redis（验证码 / 会话 / 黑名单等依赖；生产必须可用）

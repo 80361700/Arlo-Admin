@@ -145,9 +145,6 @@ function userSuccess(e: any[]) {
     props.modelValue.flow.processPermissionList.push({
       id: row.id,
       name: row.name,
-      operateApproval: 1,
-      operateData: 1,
-      operateOwner: 1,
       userId: row.id,
       userName: row.name,
     })

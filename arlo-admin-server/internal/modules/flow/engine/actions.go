@@ -580,6 +580,76 @@ func (e *Engine) AppendActor(ctx context.Context, taskID, userID uint64, toUserI
 	return nil
 }
 
+// CanWithdrawConsentActor 一期：同节点未归档时可撤回本人同意意见。
+// 条件：actor 为 Agree；操作人为槽位本人或代批人；任务仍 Active；
+// 依次审批时下一位尚未办理（不存在 weight 更大且非 Pending 的参与人）。
+// 节点已归档见 CanWithdrawConsentHis / WithdrawConsentFromHis。
+func CanWithdrawConsentActor(userID uint64, me *model.FlowTaskActor, task *model.FlowTask, actors []model.FlowTaskActor, inst *model.FlowInstance) error {
+	if me == nil {
+		return fmt.Errorf("办理记录不存在")
+	}
+	if me.ActorState != model.ActorAgree {
+		return fmt.Errorf("仅可撤回已同意的办理意见")
+	}
+	if me.ActorID != userID && me.AgentID != userID {
+		return fmt.Errorf("仅可撤回本人或代批办理的意见")
+	}
+	if inst == nil || inst.InstanceState != model.InstActive {
+		return fmt.Errorf("流程已结束，无法撤回")
+	}
+	if task == nil || task.TaskState != model.TaskActive || task.TaskType != model.TaskMajor {
+		return fmt.Errorf("节点已流转，无法撤回")
+	}
+	for _, a := range actors {
+		if a.ID == me.ID {
+			continue
+		}
+		if a.Weight > me.Weight && a.ActorState != model.ActorPending && a.ActorState != model.ActorSkip {
+			return fmt.Errorf("后续审批人已办理，无法撤回")
+		}
+	}
+	return nil
+}
+
+// WithdrawConsent 撤回本人同意意见，槽位回到待办（表单数据不回滚）
+func (e *Engine) WithdrawConsent(ctx context.Context, taskID, actorRowID, userID uint64) error {
+	task, err := e.Repo.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	inst, err := e.Repo.GetInstance(ctx, task.InstanceID)
+	if err != nil {
+		return err
+	}
+	actors, err := e.Repo.ListTaskActors(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	var me *model.FlowTaskActor
+	for i := range actors {
+		if actors[i].ID == actorRowID {
+			me = &actors[i]
+			break
+		}
+	}
+	if me == nil {
+		return fmt.Errorf("办理记录不存在")
+	}
+	if err := CanWithdrawConsentActor(userID, me, task, actors, inst); err != nil {
+		return err
+	}
+	me.ActorState = model.ActorPending
+	me.Opinion = ""
+	me.FinishTime = nil
+	me.AgentID = 0
+	if err := e.Repo.UpdateTaskActor(ctx, me); err != nil {
+		return err
+	}
+	refreshed, _ := e.Repo.ListTaskActors(ctx, taskID)
+	e.notifyPendingArrival(ctx, inst, task, refreshed)
+	return nil
+}
+
 // RemoveActor 减签：仅可移除尚未处理的「加签人」(ActorType=1)
 // 规则（与设计器「允许加签/减签」对齐，避免掏空原审批人导致会签/或签异常）：
 // 1. 节点须开启 allowAppendNode，且非连续多级主管

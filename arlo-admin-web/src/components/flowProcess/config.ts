@@ -195,15 +195,11 @@ export default {
             nodeName: "并行分支1",
             nodeKey: getKey(),
             type: 3,
-            priorityLevel: 1,
-            conditionList: [],
           }, 
           {
             nodeName: "并行分支2",
             nodeKey: getKey(),
             type: 3,
-            priorityLevel: 2,
-            conditionList: []
           }
         ],
       }

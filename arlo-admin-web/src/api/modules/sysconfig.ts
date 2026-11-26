@@ -65,3 +65,104 @@ export function updateConfig(data: UpdateConfigParams) {
 export function deleteConfig(id: number) {
   return request.delete(`${BASE}/${id}`)
 }
+
+// ===================== 基础设施（存储 / 短信） =====================
+
+export interface InfraStorage {
+  driver: string
+  maxSize: number
+  allowedExts: string[]
+  localPath: string
+  oss: {
+    endpoint: string
+    accessKeyId: string
+    accessKeySecret: string
+    bucketName: string
+    secretSet: boolean
+  }
+  minio: {
+    endpoint: string
+    accessKeyId: string
+    accessKeySecret: string
+    bucketName: string
+    useSSL: boolean
+    secretSet: boolean
+  }
+}
+
+export interface InfraSMS {
+  provider: string
+  codeTTL: string
+  resendInterval: string
+  aliyun: {
+    accessKeyId: string
+    accessKeySecret: string
+    signName: string
+    templateCode: string
+    secretSet: boolean
+  }
+  tencent: {
+    secretId: string
+    secretKey: string
+    sdkAppId: string
+    signName: string
+    templateId: string
+    secretSet: boolean
+  }
+}
+
+export interface InfraConfig {
+  storage: InfraStorage
+  sms: InfraSMS
+}
+
+export interface UpdateStorageParams {
+  driver: string
+  maxSize: number
+  allowedExts: string[]
+  localPath: string
+  oss: {
+    endpoint: string
+    accessKeyId: string
+    accessKeySecret: string
+    bucketName: string
+  }
+  minio: {
+    endpoint: string
+    accessKeyId: string
+    accessKeySecret: string
+    bucketName: string
+    useSSL: boolean
+  }
+}
+
+export interface UpdateSMSParams {
+  provider: string
+  codeTTL: string
+  resendInterval: string
+  aliyun: {
+    accessKeyId: string
+    accessKeySecret: string
+    signName: string
+    templateCode: string
+  }
+  tencent: {
+    secretId: string
+    secretKey: string
+    sdkAppId: string
+    signName: string
+    templateId: string
+  }
+}
+
+export function getInfraConfig() {
+  return request.get<InfraConfig>(`${BASE}/infra`)
+}
+
+export function updateInfraStorage(data: UpdateStorageParams) {
+  return request.put(`${BASE}/infra/storage`, data)
+}
+
+export function updateInfraSMS(data: UpdateSMSParams) {
+  return request.put(`${BASE}/infra/sms`, data)
+}

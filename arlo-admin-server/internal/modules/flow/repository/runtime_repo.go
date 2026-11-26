@@ -109,6 +109,14 @@ func (r *FlowRepository) ListTaskActors(ctx context.Context, taskID uint64) ([]m
 	return list, err
 }
 
+func (r *FlowRepository) GetTaskActor(ctx context.Context, id uint64) (*model.FlowTaskActor, error) {
+	var a model.FlowTaskActor
+	if err := r.db().WithContext(ctx).First(&a, id).Error; err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 func (r *FlowRepository) UpdateTaskActor(ctx context.Context, actor *model.FlowTaskActor) error {
 	return r.db().WithContext(ctx).Save(actor).Error
 }
@@ -444,10 +452,41 @@ func (r *FlowRepository) ListHisTasks(ctx context.Context, instanceID uint64) ([
 	return list, err
 }
 
+func (r *FlowRepository) GetHisTask(ctx context.Context, id uint64) (*model.FlowHisTask, error) {
+	var h model.FlowHisTask
+	if err := r.db().WithContext(ctx).First(&h, id).Error; err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
+
+func (r *FlowRepository) GetHisTaskActor(ctx context.Context, id uint64) (*model.FlowHisTaskActor, error) {
+	var a model.FlowHisTaskActor
+	if err := r.db().WithContext(ctx).First(&a, id).Error; err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+func (r *FlowRepository) ListHisActorsByHisTask(ctx context.Context, hisTaskID uint64) ([]model.FlowHisTaskActor, error) {
+	var list []model.FlowHisTaskActor
+	err := r.db().WithContext(ctx).Where("his_task_id = ?", hisTaskID).Order("weight ASC, id ASC").Find(&list).Error
+	return list, err
+}
+
 func (r *FlowRepository) ListHisActorsByInstance(ctx context.Context, instanceID uint64) ([]model.FlowHisTaskActor, error) {
 	var list []model.FlowHisTaskActor
 	err := r.db().WithContext(ctx).Where("instance_id = ?", instanceID).Order("id ASC").Find(&list).Error
 	return list, err
+}
+
+func (r *FlowRepository) DeleteHisTaskCascade(ctx context.Context, hisTaskID uint64) error {
+	return r.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("his_task_id = ?", hisTaskID).Delete(&model.FlowHisTaskActor{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&model.FlowHisTask{}, hisTaskID).Error
+	})
 }
 
 // ListInstanceAgreedUserIDs 当前「审批段」内已同意的用户（用于重复节点跳过）。

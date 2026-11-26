@@ -20,13 +20,13 @@ type Sender interface {
 
 var (
 	mu      sync.RWMutex
-	current Sender = &MockSender{}
+	current Sender = &DisabledSender{}
 )
 
 // Init 按配置初始化全局发送器
 func Init(cfg *config.SMSConfig) error {
 	if cfg == nil {
-		cfg = &config.SMSConfig{Provider: "mock"}
+		cfg = &config.SMSConfig{Provider: "off"}
 	}
 	s, err := New(cfg)
 	if err != nil {
@@ -50,17 +50,31 @@ func Send(ctx context.Context, phone, code string) error {
 	return s.Send(ctx, phone, code)
 }
 
+// NormalizeProvider 统一渠道名：off / aliyun / tencent
+func NormalizeProvider(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "", "off", "close", "closed", "disabled", "none":
+		return "off"
+	case "aliyun", "ali", "dysms":
+		return "aliyun"
+	case "tencent", "qcloud", "tc":
+		return "tencent"
+	default:
+		// 历史脏值一律视为关闭
+		return "off"
+	}
+}
+
 // New 根据 provider 创建发送器
 func New(cfg *config.SMSConfig) (Sender, error) {
-	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
-	switch provider {
-	case "", "mock", "log", "dev":
-		return &MockSender{}, nil
-	case "aliyun", "ali", "dysms":
+	switch NormalizeProvider(cfg.Provider) {
+	case "off":
+		return &DisabledSender{}, nil
+	case "aliyun":
 		return newAliyunSender(&cfg.Aliyun)
-	case "tencent", "qcloud", "tc":
+	case "tencent":
 		return newTencentSender(&cfg.Tencent)
 	default:
-		return nil, fmt.Errorf("不支持的短信渠道: %s（可用 mock / aliyun / tencent）", cfg.Provider)
+		return &DisabledSender{}, nil
 	}
 }

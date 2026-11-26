@@ -39,6 +39,17 @@ mysql --default-character-set=utf8mb4 -u root -p arlo_admin < 002_flow_approve_r
 - 幂等，可重复执行
 - **导入后重启后端**，超管重新登录；非超管角色需在「角色管理」里勾选新菜单
 
+### 本版本增量（删审批详情菜单 + 资源配置独立表）
+
+```bash
+mysql --default-character-set=utf8mb4 -u root -p arlo_admin < 003_resource_config.sql
+```
+
+- 去掉隐藏路由菜单 id=225（整页审批详情已废弃）
+- 新建 `sys_resource_config`（`storage` / `sms` JSON）；若仍有旧键 `sys.storage` / `sys.sms` 则迁入并删除
+- 菜单「系统管理 → 资源配置」+ 编辑；超管已关联
+- 幂等；执行后重启后端并重新登录
+
 ## 约定
 
 1. 含中文 COMMENT 时务必：`mysql --default-character-set=utf8mb4 …`

@@ -157,7 +157,7 @@ import {
   getFileList, uploadFile, deleteFile, setFilePublic,
   type FileItem, type FileListQuery,
 } from '@/api/modules/file'
-import { getFileAccessUrl } from '@/utils/fileUrl'
+import { getAbsoluteFileAccessUrl } from '@/utils/fileUrl'
 import { downloadAuthFile } from '@/utils/authFileUrl'
 import { UPLOAD_ACCEPT, isAllowedUploadFile } from '@/utils/uploadAllow'
 
@@ -350,7 +350,7 @@ async function handleTogglePublic(row: FileItem, enabled: boolean) {
 
 // ==================== 复制地址 / 下载 ====================
 async function handleCopyUrl(row: FileItem) {
-  const url = getFileAccessUrl(row.accessKey)
+  const url = getAbsoluteFileAccessUrl(row.accessKey)
   try {
     await navigator.clipboard.writeText(url)
     ElMessage.success('地址已复制')

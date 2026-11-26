@@ -38,7 +38,7 @@
         <el-button v-permission="'sys:role:edit'" type="primary" link size="small" @click="handleEdit(row)">编辑</el-button>
         <el-button v-permission="'sys:role:edit'" type="success" link size="small" @click="handleAssignMenus(row)">分配菜单</el-button>
         <el-dropdown
-          v-if="authStore.hasPermission('sys:role:edit') || (authStore.hasPermission('sys:role:delete') && !isSuperAdminRole(row))"
+          v-if="authStore.hasPermission('sys:role:delete') && !isSuperAdminRole(row)"
           trigger="click"
           @command="(cmd: string) => handleAction(row, cmd)"
         >
@@ -47,10 +47,7 @@
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item
-                v-if="authStore.hasPermission('sys:role:delete') && !isSuperAdminRole(row)"
-                command="delete"
-              >删除</el-dropdown-item>
+              <el-dropdown-item command="delete">删除</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>

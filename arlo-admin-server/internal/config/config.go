@@ -12,40 +12,39 @@ type Config struct {
 	Redis    RedisConfig    `mapstructure:"redis"`
 	JWT      JWTConfig      `mapstructure:"jwt"`
 	Casbin   CasbinConfig   `mapstructure:"casbin"`
-	Log      LogConfig      `mapstructure:"log"`
-	Storage  StorageConfig  `mapstructure:"storage"`
-	SMS      SMSConfig      `mapstructure:"sms"`
+	Log LogConfig `mapstructure:"log"`
+	// Storage / SMS 由后台「资源配置」落库热更新；YAML 不再配置，启动用代码默认值
+	Storage StorageConfig `mapstructure:"-"`
+	SMS     SMSConfig     `mapstructure:"-"`
 }
 
-// SMSConfig 会员短信验证码
-// provider: mock（仅打日志）| aliyun | tencent
+// SMSConfig 会员短信验证码（运行时；provider: off | aliyun | tencent）
 type SMSConfig struct {
-	Provider       string             `mapstructure:"provider"`
-	CodeTTL        time.Duration      `mapstructure:"codeTTL"`        // 验证码有效期，默认 5m
-	ResendInterval time.Duration      `mapstructure:"resendInterval"` // 重发间隔，默认 60s
-	Aliyun         AliyunSMSConfig    `mapstructure:"aliyun"`
-	Tencent        TencentSMSConfig   `mapstructure:"tencent"`
+	Provider       string           `json:"provider"`
+	CodeTTL        time.Duration    `json:"codeTTL"`
+	ResendInterval time.Duration    `json:"resendInterval"`
+	Aliyun         AliyunSMSConfig  `json:"aliyun"`
+	Tencent        TencentSMSConfig `json:"tencent"`
 }
 
 // AliyunSMSConfig 阿里云短信（dysmsapi）
 type AliyunSMSConfig struct {
-	AccessKeyID     string `mapstructure:"accessKeyId"`
-	AccessKeySecret string `mapstructure:"accessKeySecret"`
-	SignName        string `mapstructure:"signName"`
-	TemplateCode    string `mapstructure:"templateCode"`
-	// TemplateParamKey 模板变量名，默认 code（模板如 您的验证码为${code}）
-	TemplateParamKey string `mapstructure:"templateParamKey"`
-	RegionID         string `mapstructure:"regionId"` // 默认 cn-hangzhou
+	AccessKeyID      string `json:"accessKeyId"`
+	AccessKeySecret  string `json:"accessKeySecret"`
+	SignName         string `json:"signName"`
+	TemplateCode     string `json:"templateCode"`
+	TemplateParamKey string `json:"templateParamKey"` // 默认 code
+	RegionID         string `json:"regionId"`         // 默认 cn-hangzhou
 }
 
 // TencentSMSConfig 腾讯云短信
 type TencentSMSConfig struct {
-	SecretID  string `mapstructure:"secretId"`
-	SecretKey string `mapstructure:"secretKey"`
-	AppID     string `mapstructure:"appId"`     // SmsSdkAppId
-	SignName  string `mapstructure:"signName"`
-	TemplateID string `mapstructure:"templateId"`
-	Region    string `mapstructure:"region"` // 默认 ap-guangzhou
+	SecretID   string `json:"secretId"`
+	SecretKey  string `json:"secretKey"`
+	AppID      string `json:"appId"` // SmsSdkAppId
+	SignName   string `json:"signName"`
+	TemplateID string `json:"templateId"`
+	Region     string `json:"region"` // 默认 ap-guangzhou
 }
 
 type ServerConfig struct {
@@ -54,7 +53,7 @@ type ServerConfig struct {
 	ReadTimeout  time.Duration `mapstructure:"readTimeout"`
 	WriteTimeout time.Duration `mapstructure:"writeTimeout"`
 	EnableSwagger bool         `mapstructure:"enableSwagger"` // 是否开启 Swagger；空则 debug 开启、release 关闭
-	CorsOrigins  []string      `mapstructure:"corsOrigins"`   // 允许的跨域来源；空则开发环境允许 *
+	CorsOrigins  []string      `mapstructure:"corsOrigins"`   // 跨域白名单：空=禁止；含 *=全部；否则仅列出的 Origin
 }
 
 type DatabaseConfig struct {
@@ -100,29 +99,68 @@ type LogConfig struct {
 	Format     string `mapstructure:"format"`
 }
 
-// StorageConfig 文件存储配置
+// StorageConfig 文件存储配置（运行时）
 type StorageConfig struct {
-	Driver      string             `mapstructure:"driver"`      // 存储驱动: local / oss
-	MaxSize     int64              `mapstructure:"maxSize"`     // 最大上传大小(字节)
-	AllowedExts []string           `mapstructure:"allowedExts"` // 允许的扩展名（不含点，小写）；空则用内置默认
-	Local       LocalStorageConfig `mapstructure:"local"`       // 本地存储配置
-	OSS         OSSStorageConfig   `mapstructure:"oss"`         // 阿里云OSS配置
+	Driver      string             `json:"driver"` // local / oss / minio
+	MaxSize     int64              `json:"maxSize"`
+	AllowedExts []string           `json:"allowedExts"`
+	Local       LocalStorageConfig `json:"local"`
+	OSS         OSSStorageConfig   `json:"oss"`
+	MinIO       MinIOStorageConfig `json:"minio"`
 }
 
 // LocalStorageConfig 本地存储配置
 type LocalStorageConfig struct {
-	Path string `mapstructure:"path"` // 存储根目录
+	Path string `json:"path"`
 }
 
 // OSSStorageConfig 阿里云OSS配置
 type OSSStorageConfig struct {
-	Endpoint        string `mapstructure:"endpoint"`        // OSS Endpoint，如 oss-cn-hangzhou.aliyuncs.com
-	AccessKeyID     string `mapstructure:"accessKeyId"`     // AccessKey ID
-	AccessKeySecret string `mapstructure:"accessKeySecret"` // AccessKey Secret
-	BucketName      string `mapstructure:"bucketName"`      // Bucket名称
+	Endpoint        string `json:"endpoint"`
+	AccessKeyID     string `json:"accessKeyId"`
+	AccessKeySecret string `json:"accessKeySecret"`
+	BucketName      string `json:"bucketName"`
+}
+
+// MinIOStorageConfig MinIO（S3 兼容）配置
+type MinIOStorageConfig struct {
+	Endpoint        string `json:"endpoint"`
+	AccessKeyID     string `json:"accessKeyId"`
+	AccessKeySecret string `json:"accessKeySecret"`
+	BucketName      string `json:"bucketName"`
+	UseSSL          bool   `json:"useSSL"`
+}
+
+// DefaultStorageConfig DB 未配置时的本地存储默认
+func DefaultStorageConfig() StorageConfig {
+	return StorageConfig{
+		Driver:  "local",
+		MaxSize: 50 << 20,
+		Local:   LocalStorageConfig{Path: "uploads/"},
+		// AllowedExts 空表示运行时用内置默认白名单；后台展示时再补全
+	}
+}
+
+// DefaultSMSConfig DB 未配置时的短信默认（关闭）
+func DefaultSMSConfig() SMSConfig {
+	return SMSConfig{
+		Provider:       "off",
+		CodeTTL:        5 * time.Minute,
+		ResendInterval: 60 * time.Second,
+		Aliyun: AliyunSMSConfig{
+			TemplateParamKey: "code",
+			RegionID:         "cn-hangzhou",
+		},
+		Tencent: TencentSMSConfig{
+			Region: "ap-guangzhou",
+		},
+	}
 }
 
 var GlobalConfig *Config
+
+// ProjectRoot 项目根目录（配置文件所在目录的上一级），用于解析相对存储路径
+var ProjectRoot string
 
 // Load 加载配置
 // 1. 先加载 config.yaml（含所有默认值）
@@ -150,6 +188,8 @@ func Load(basePath string, prodPath string) (*Config, error) {
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, err
 	}
+	cfg.Storage = DefaultStorageConfig()
+	cfg.SMS = DefaultSMSConfig()
 
 	GlobalConfig = &cfg
 	return &cfg, nil

@@ -7,10 +7,14 @@ import (
 	"arlo-admin/internal/config"
 )
 
-func TestNewMock(t *testing.T) {
-	s, err := New(&config.SMSConfig{Provider: "mock"})
-	if err != nil || s.Name() != "mock" {
-		t.Fatalf("mock: %v %v", s, err)
+func TestNewOff(t *testing.T) {
+	s, err := New(&config.SMSConfig{Provider: "off"})
+	if err != nil || s.Name() != "off" {
+		t.Fatalf("off: %v %v", s, err)
+	}
+	s, err = New(&config.SMSConfig{Provider: ""})
+	if err != nil || s.Name() != "off" {
+		t.Fatalf("empty: %v %v", s, err)
 	}
 }
 

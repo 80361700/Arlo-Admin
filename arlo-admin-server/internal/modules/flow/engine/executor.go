@@ -36,8 +36,13 @@ type RuntimeRepo interface {
 	CountActiveChildren(ctx context.Context, parentID uint64, parentNodeKey string) (int64, error)
 	ListActiveChildren(ctx context.Context, parentID uint64) ([]model.FlowInstance, error)
 
-	// 历史任务（驳回「上一节点」按实际路径）
+	// 历史任务（驳回「上一节点」按实际路径 / 已办撤回反归档）
 	ListHisTasks(ctx context.Context, instanceID uint64) ([]model.FlowHisTask, error)
+	GetHisTask(ctx context.Context, id uint64) (*model.FlowHisTask, error)
+	GetHisTaskActor(ctx context.Context, id uint64) (*model.FlowHisTaskActor, error)
+	ListHisActorsByHisTask(ctx context.Context, hisTaskID uint64) ([]model.FlowHisTaskActor, error)
+	ListHisActorsByInstance(ctx context.Context, instanceID uint64) ([]model.FlowHisTaskActor, error)
+	DeleteHisTaskCascade(ctx context.Context, hisTaskID uint64) error
 }
 
 // LaunchSelection 发起时自选审批人/抄送人：key=nodeKey
@@ -418,6 +423,7 @@ func (e *Engine) completeActor(ctx context.Context, taskID, userID uint64, opini
 
 	// 归档任务并前进
 	actors, _ = e.Repo.ListTaskActors(ctx, taskID)
+	origTaskID := task.ID
 	task.TaskState = model.TaskComplete
 	task.UpdatedAt = now
 	if err := e.Repo.ArchiveTask(ctx, task, actors); err != nil {
@@ -441,6 +447,7 @@ func (e *Engine) completeActor(ctx context.Context, taskID, userID uint64, opini
 			InitiatorRoles: roles,
 			BelongChecker:  BuildBelongChecker(e.Org, inst.CreateID, inst.CreateDeptID, roles),
 		},
+		selection: LoadLaunchSelection(inst),
 		fromKey:   task.NodeKey,
 		gateToken: task.GateToken,
 		operator:  op,
@@ -454,7 +461,11 @@ func (e *Engine) completeActor(ctx context.Context, taskID, userID uint64, opini
 			_ = e.Repo.UpdateInstance(ctx, inst)
 			target := FindNode(mc.NodeConfig, fromKey)
 			if target != nil {
-				return e.enterNode(ctx, st, target)
+				if err := e.enterNode(ctx, st, target); err != nil {
+					_ = e.restoreActiveTaskAfterFailedAdvance(ctx, inst, task, actors, me.ID, origTaskID)
+					return err
+				}
+				return nil
 			}
 		} else if ok {
 			_ = e.Repo.UpdateInstance(ctx, inst)
@@ -465,7 +476,61 @@ func (e *Engine) completeActor(ctx context.Context, taskID, userID uint64, opini
 	if node != nil {
 		child = node.ChildNode
 	}
-	return e.continueAfterLeaf(ctx, st, task.NodeKey, task.NodeName, child)
+	if err := e.continueAfterLeaf(ctx, st, task.NodeKey, task.NodeName, child); err != nil {
+		// 下一节点进不去时回退本节点待办，避免「无待办空壳」
+		_ = e.restoreActiveTaskAfterFailedAdvance(ctx, inst, task, actors, me.ID, origTaskID)
+		return err
+	}
+	return nil
+}
+
+// restoreActiveTaskAfterFailedAdvance 同意已归档但前进失败时，撤销刚写入的历史并重建活动待办
+func (e *Engine) restoreActiveTaskAfterFailedAdvance(
+	ctx context.Context,
+	inst *model.FlowInstance,
+	task *model.FlowTask,
+	actors []model.FlowTaskActor,
+	consentActorRowID uint64,
+	origTaskID uint64,
+) error {
+	if task == nil || inst == nil {
+		return fmt.Errorf("无法回退待办")
+	}
+	if hisList, err := e.Repo.ListHisTasks(ctx, inst.ID); err == nil {
+		for i := len(hisList) - 1; i >= 0; i-- {
+			h := hisList[i]
+			if h.TaskID == origTaskID {
+				_ = e.Repo.DeleteHisTaskCascade(ctx, h.ID)
+				break
+			}
+		}
+	}
+	now := time.Now()
+	restoredTask := *task
+	restoredTask.ID = 0
+	restoredTask.TaskState = model.TaskActive
+	restoredTask.UpdatedAt = now
+	restoredActors := make([]model.FlowTaskActor, 0, len(actors))
+	for _, a := range actors {
+		ra := a
+		ra.ID = 0
+		ra.TaskID = 0
+		ra.UpdatedAt = now
+		if a.ID == consentActorRowID {
+			ra.ActorState = model.ActorPending
+			ra.Opinion = ""
+			ra.FinishTime = nil
+			ra.AgentID = 0
+		}
+		restoredActors = append(restoredActors, ra)
+	}
+	if err := e.Repo.CreateTask(ctx, &restoredTask, restoredActors); err != nil {
+		return err
+	}
+	inst.CurrentNodeKey = task.NodeKey
+	inst.CurrentNodeName = task.NodeName
+	inst.UpdatedAt = now
+	return e.Repo.UpdateInstance(ctx, inst)
 }
 
 func (e *Engine) handleReject(ctx context.Context, inst *model.FlowInstance, mc *ModelContent, task *model.FlowTask, actors []model.FlowTaskActor, node *Node, op UserRef, opinion string, strategyOverride int, rejectNodeKey string) error {
@@ -532,9 +597,10 @@ func (e *Engine) handleRejectWithTerminateState(ctx context.Context, inst *model
 			InitiatorRoles: roles,
 			BelongChecker:  BuildBelongChecker(e.Org, inst.CreateID, inst.CreateDeptID, roles),
 		},
-		fromKey:  task.NodeKey,
-		operator: op,
-		opinion:  opinion,
+		selection: LoadLaunchSelection(inst),
+		fromKey:   task.NodeKey,
+		operator:  op,
+		opinion:   opinion,
 	}
 
 	switch strategy {
@@ -715,9 +781,10 @@ func (e *Engine) Resubmit(ctx context.Context, taskID, userID uint64, formData m
 			InitiatorRoles: roles,
 			BelongChecker:  BuildBelongChecker(e.Org, inst.CreateID, inst.CreateDeptID, roles),
 		},
-		fromKey:  task.NodeKey,
-		operator: UserRef{ID: userID, Name: inst.CreateBy},
-		opinion:  "重新提交",
+		selection: LoadLaunchSelection(inst),
+		fromKey:   task.NodeKey,
+		operator:  UserRef{ID: userID, Name: inst.CreateBy},
+		opinion:   "重新提交",
 	}
 
 	fromKey, rs, ok := e.takeRejectReturn(inst)
@@ -1339,6 +1406,7 @@ func (e *Engine) CompleteDelayTask(ctx context.Context, taskID uint64) error {
 			InitiatorRoles: roles,
 			BelongChecker:  BuildBelongChecker(e.Org, inst.CreateID, inst.CreateDeptID, roles),
 		},
+		selection: LoadLaunchSelection(inst),
 		fromKey:   task.NodeKey,
 		gateToken: task.GateToken,
 	}
@@ -1536,6 +1604,7 @@ func (e *Engine) ResumeAfterSubProcess(ctx context.Context, parentInstanceID uin
 			InitiatorRoles: roles,
 			BelongChecker:  BuildBelongChecker(e.Org, inst.CreateID, inst.CreateDeptID, roles),
 		},
+		selection: LoadLaunchSelection(inst),
 		fromKey:   task.NodeKey,
 		gateToken: task.GateToken,
 	}

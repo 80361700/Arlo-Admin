@@ -22,23 +22,47 @@
         </el-radio-group>
       </el-form-item>
 
-      <el-form-item v-if="Number(props.data.node.triggerType) === 2" label="延迟时长">
-        <el-input v-model="number" clearable>
-          <template #append>
-            <el-select v-model="timer" placeholder="单位" style="width: 100px">
-              <el-option label="天" value="d" />
-              <el-option label="小时" value="h" />
-              <el-option label="分钟" value="m" />
-            </el-select>
-          </template>
-        </el-input>
-        <div v-if="number" style="padding-top: 10px; width: 100%">
-          <el-alert
-            :title="`${number}${timer === 'd' ? '天' : timer === 'h' ? '小时' : '分钟'}后发起请求`"
-            type="info"
-            show-icon
-            :closable="false"
+      <el-form-item v-if="Number(props.data.node.triggerType) === 2" label="延迟等待" prop="delayType">
+        <el-radio-group v-model="props.data.node.delayType">
+          <el-radio :value="1">固定时长</el-radio>
+          <el-radio :value="2">自动计算</el-radio>
+        </el-radio-group>
+
+        <div v-if="Number(props.data.node.delayType) === 1" style="width: 100%; padding-top: 10px">
+          <el-input v-model="number" clearable>
+            <template #append>
+              <el-select v-model="timer" placeholder="单位" style="width: 100px">
+                <el-option label="天" value="d" />
+                <el-option label="小时" value="h" />
+                <el-option label="分钟" value="m" />
+              </el-select>
+            </template>
+          </el-input>
+          <div v-if="number" style="padding-top: 10px; width: 100%">
+            <el-alert
+              :title="`${number}${timer === 'd' ? '天' : timer === 'h' ? '小时' : '分钟'}后发起请求`"
+              type="info"
+              show-icon
+              :closable="false"
+            />
+          </div>
+        </div>
+
+        <div v-else style="width: 100%; padding-top: 10px">
+          <el-time-picker
+            v-model="props.data.node.extendConfig.time"
+            placeholder="选择时间"
+            value-format="HH:mm:ss"
+            style="width: 100%"
           />
+          <div v-if="props.data.node.extendConfig.time" style="padding-top: 10px; width: 100%">
+            <el-alert
+              :title="`到达每天 ${props.data.node.extendConfig.time}（已过则次日）后发起请求`"
+              type="info"
+              show-icon
+              :closable="false"
+            />
+          </div>
         </div>
       </el-form-item>
 
@@ -103,6 +127,14 @@ if (props.data.node.extendConfig.args == null) props.data.node.extendConfig.args
 
 const number = ref('1')
 const timer = ref('m')
+
+function applyFixedDuration() {
+  if (Number(props.data.node.triggerType) !== 2) return
+  if (Number(props.data.node.delayType) !== 1) return
+  const n = String(number.value || '').trim() || '1'
+  props.data.node.extendConfig.time = `${n}:${timer.value || 'm'}`
+}
+
 if (props.data.node.extendConfig.time && typeof props.data.node.extendConfig.time === 'string') {
   const parts = String(props.data.node.extendConfig.time).split(':')
   if (parts.length >= 2 && ['d', 'h', 'm'].includes(parts[1])) {
@@ -112,19 +144,34 @@ if (props.data.node.extendConfig.time && typeof props.data.node.extendConfig.tim
 }
 
 watch([number, timer], () => {
-  if (Number(props.data.node.triggerType) !== 2) return
-  const n = String(number.value || '').trim() || '1'
-  props.data.node.extendConfig.time = `${n}:${timer.value || 'm'}`
-  props.data.node.delayType = 1
+  applyFixedDuration()
 })
+
+watch(
+  () => props.data.node.delayType,
+  (n) => {
+    if (Number(props.data.node.triggerType) !== 2) return
+    if (Number(n) === 1) {
+      number.value = number.value || '1'
+      timer.value = timer.value || 'm'
+      applyFixedDuration()
+    } else {
+      // 切到「到点」：若当前仍是固定时长格式则清空，避免误解析
+      const raw = String(props.data.node.extendConfig.time || '')
+      const parts = raw.split(':')
+      if (parts.length >= 2 && ['d', 'h', 'm'].includes(parts[1])) {
+        props.data.node.extendConfig.time = ''
+      }
+    }
+  },
+)
 
 watch(
   () => props.data.node.triggerType,
   (v) => {
     if (Number(v) === 2) {
-      const n = String(number.value || '').trim() || '1'
-      props.data.node.extendConfig.time = `${n}:${timer.value || 'm'}`
-      props.data.node.delayType = 1
+      if (props.data.node.delayType == null) props.data.node.delayType = 1
+      if (Number(props.data.node.delayType) === 1) applyFixedDuration()
     }
   },
 )

@@ -30,6 +30,15 @@ export function getFileAccessUrl(accessKey: string, inline = true): string {
   return inline ? `${path}?inline=1` : path
 }
 
+/** 带当前页面 origin 的完整访问地址（用于「复制地址」） */
+export function getAbsoluteFileAccessUrl(accessKey: string, inline = true): string {
+  const path = getFileAccessUrl(accessKey, inline)
+  if (/^https?:\/\//i.test(path)) return path
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  if (!origin) return path
+  return `${origin}${path.startsWith('/') ? path : `/${path}`}`
+}
+
 /**
  * 解析为可直接访问的 URL（无鉴权头）。
  * 登录页 Logo 等公开资源用此方法；后台私有预览请用 useAuthFileSrc / AuthAvatar。

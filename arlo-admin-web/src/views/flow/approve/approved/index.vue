@@ -156,9 +156,19 @@
                 </el-tab-pane>
               </el-tabs>
 
-              <div v-if="detail?.canComment" class="detail-footer">
+              <div v-if="detail?.canComment || canWithdrawSelected" class="detail-footer">
                 <div class="footer-actions">
-                  <el-button :loading="acting" @click="commentVisible = true">评论</el-button>
+                  <el-button
+                    v-if="canWithdrawSelected"
+                    type="warning"
+                    :loading="acting"
+                    @click="onWithdraw"
+                  >
+                    撤回
+                  </el-button>
+                  <el-button v-if="detail?.canComment" :loading="acting" @click="commentVisible = true">
+                    评论
+                  </el-button>
                 </div>
               </div>
             </div>
@@ -191,7 +201,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Loading, Printer, Refresh, Search } from '@element-plus/icons-vue'
 import { type FieldStates, type PageSchema } from 'epic-designer'
 import FlowProcess from '@/components/flowProcess/index.vue'
@@ -204,6 +214,7 @@ import {
   addApproveComment,
   getApproveInstance,
   getApprovedList,
+  withdrawApproveConsent,
   type ApproveInstanceListItem,
   type InstanceDetail,
 } from '@/api'
@@ -237,6 +248,22 @@ const fieldStates = ref<FieldStates>([])
 const formReady = ref(false)
 const formRenderKey = ref(0)
 const formBlockRef = ref<InstanceType<typeof ApproveFormBlock>>()
+
+const canWithdrawSelected = computed(() => {
+  if (selected.value?.canWithdraw && selected.value?.id) return true
+  if (detail.value?.canWithdraw && (detail.value.withdrawActorId || selected.value?.id)) return true
+  return false
+})
+
+const withdrawActorId = computed(() => {
+  if (selected.value?.canWithdraw && selected.value?.id) return selected.value.id
+  return detail.value?.withdrawActorId || selected.value?.id || 0
+})
+
+const withdrawHisTaskId = computed(() => {
+  if (selected.value?.canWithdraw && selected.value?.hisTaskId) return selected.value.hisTaskId
+  return detail.value?.withdrawHisTaskId || 0
+})
 const formRenderType = ref('designer')
 const formComponent = ref('')
 const activeTab = ref('info')
@@ -423,6 +450,35 @@ async function onCommentConfirm(payload: { content: string; mentionUserIds?: num
     ElMessage.success('评论已发表')
     commentVisible.value = false
     if (selected.value) await selectRow(selected.value, { keepTab: true })
+  } finally {
+    acting.value = false
+  }
+}
+
+async function onWithdraw() {
+  const actorId = withdrawActorId.value
+  if (!actorId) return
+  const hisTaskId = withdrawHisTaskId.value || 0
+  const tip = hisTaskId
+    ? '撤回后将收回尚未办理的下游节点，本审批回到待办。同意时填写的表单内容不会自动还原。'
+    : '撤回后该审批将回到待办，需重新处理。同意时填写的表单内容不会自动还原。'
+  try {
+    await ElMessageBox.confirm(tip, '撤回办理意见', {
+      type: 'warning',
+      confirmButtonText: '确认撤回',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  acting.value = true
+  try {
+    await withdrawApproveConsent({
+      actorId,
+      hisTaskId: hisTaskId || undefined,
+    })
+    ElMessage.success('已撤回，请到待审批继续办理')
+    await loadList(false)
   } finally {
     acting.value = false
   }

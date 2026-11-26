@@ -267,6 +267,20 @@ func (h *FlowHandler) RevokeInstance(c *gin.Context) {
 	response.Success(c, nil)
 }
 
+func (h *FlowHandler) WithdrawConsent(c *gin.Context) {
+	var req dto.WithdrawConsentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.BadRequest, "参数错误: "+err.Error())
+		return
+	}
+	userID, _ := middleware.GetCurrentUser(c)
+	if err := h.svc.WithdrawConsent(c.Request.Context(), &req, userID); err != nil {
+		writeApproveErr(c, err)
+		return
+	}
+	response.Success(c, nil)
+}
+
 func (h *FlowHandler) TransferTask(c *gin.Context) {
 	var req dto.TransferRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

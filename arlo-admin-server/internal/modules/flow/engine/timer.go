@@ -239,6 +239,7 @@ func (e *Engine) timeoutPass(
 			InitiatorRoles: roles,
 			BelongChecker:  BuildBelongChecker(e.Org, inst.CreateID, inst.CreateDeptID, roles),
 		},
+		selection: LoadLaunchSelection(inst),
 		fromKey:   task.NodeKey,
 		gateToken: task.GateToken,
 		operator:  op,

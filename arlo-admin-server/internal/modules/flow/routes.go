@@ -60,6 +60,7 @@ func RegisterRoutes(r *gin.RouterGroup, enforcer *casbinpkg.Enforcer) {
 		g.POST("/approve/reject", h.RejectTask)
 		g.POST("/approve/batch-reject", h.BatchReject)
 		g.POST("/approve/revoke", h.RevokeInstance)
+		g.POST("/approve/withdraw", h.WithdrawConsent)
 		g.POST("/approve/transfer", h.TransferTask)
 		g.POST("/approve/terminate", h.TerminateInstance)
 		g.POST("/approve/admin-transfer", h.AdminTransferTask)

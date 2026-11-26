@@ -437,8 +437,9 @@ func (s *FlowService) Launch(ctx context.Context, req *dto.LaunchRequest, userID
 		}
 	}
 
+	// 正式发起也必须落库自选人：后续审批进入并行/下游自选节点时靠 Variable 回放
+	engine.SnapshotLaunchSelection(inst, sel)
 	if req.SaveAsDraft {
-		engine.SnapshotLaunchSelection(inst, sel)
 		if err := s.repo.CreateInstance(ctx, inst); err != nil {
 			return 0, err
 		}
@@ -1030,7 +1031,7 @@ func (s *FlowService) ListApproved(ctx context.Context, userID uint64, f reposit
 	}
 	out := make([]dto.InstanceListItem, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, dto.InstanceListItem{
+		item := dto.InstanceListItem{
 			ID:             r.ActorRowID,
 			HisTaskID:      r.HisTaskID,
 			InstanceID:     r.InstanceID,
@@ -1046,9 +1047,79 @@ func (s *FlowService) ListApproved(ctx context.Context, userID uint64, f reposit
 			CreatedAt:      r.CreatedAt,
 			FinishTime:     r.FinishTime,
 			IsDelegate:     r.IsDelegate,
-		})
+		}
+		if r.ActorState == model.ActorAgree && r.InstanceState == model.InstActive && r.ActorRowID > 0 {
+			if r.HisTaskID == 0 && r.TaskID > 0 {
+				if task, err := s.repo.GetTask(ctx, r.TaskID); err == nil {
+					actors, _ := s.repo.ListTaskActors(ctx, r.TaskID)
+					inst, _ := s.repo.GetInstance(ctx, task.InstanceID)
+					var me *model.FlowTaskActor
+					for i := range actors {
+						if actors[i].ID == r.ActorRowID {
+							me = &actors[i]
+							break
+						}
+					}
+					if engine.CanWithdrawConsentActor(userID, me, task, actors, inst) == nil {
+						item.CanWithdraw = true
+					}
+				}
+			} else if r.HisTaskID > 0 {
+				if s.canWithdrawHisActor(ctx, userID, r.ActorRowID) {
+					item.CanWithdraw = true
+				}
+			}
+		}
+		out = append(out, item)
 	}
 	return out, total, nil
+}
+
+// canWithdrawHisActor 二期：已归档同意意见是否可撤（供列表/详情）
+func (s *FlowService) canWithdrawHisActor(ctx context.Context, userID, hisActorID uint64) bool {
+	me, err := s.repo.GetHisTaskActor(ctx, hisActorID)
+	if err != nil {
+		return false
+	}
+	his, err := s.repo.GetHisTask(ctx, me.HisTaskID)
+	if err != nil {
+		return false
+	}
+	inst, err := s.repo.GetInstance(ctx, his.InstanceID)
+	if err != nil {
+		return false
+	}
+	hisList, err := s.repo.ListHisTasks(ctx, his.InstanceID)
+	if err != nil {
+		return false
+	}
+	allHisActors, err := s.repo.ListHisActorsByInstance(ctx, his.InstanceID)
+	if err != nil {
+		return false
+	}
+	hisActorsByHis := map[uint64][]model.FlowHisTaskActor{}
+	for _, a := range allHisActors {
+		hisActorsByHis[a.HisTaskID] = append(hisActorsByHis[a.HisTaskID], a)
+	}
+	actives, err := s.repo.ListActiveTasksByInstance(ctx, his.InstanceID)
+	if err != nil {
+		return false
+	}
+	activeActors := map[uint64][]model.FlowTaskActor{}
+	for _, t := range actives {
+		as, e2 := s.repo.ListTaskActors(ctx, t.ID)
+		if e2 != nil {
+			return false
+		}
+		activeActors[t.ID] = as
+	}
+	hisAfter := make([]model.FlowHisTask, 0)
+	for _, h := range hisList {
+		if h.ID > his.ID {
+			hisAfter = append(hisAfter, h)
+		}
+	}
+	return engine.CanWithdrawConsentHis(userID, me, his, inst, hisAfter, hisActorsByHis, actives, activeActors) == nil
 }
 
 func (s *FlowService) ListReceived(ctx context.Context, userID uint64, f repository.ApproveListFilter, page, pageSize int) ([]dto.InstanceListItem, int64, error) {
@@ -1627,6 +1698,49 @@ func (s *FlowService) GetInstanceDetail(ctx context.Context, instanceID, userID 
 	// 暂存单不评论；其余能看详情即可评论
 	detail.CanComment = viewInst.InstanceState != model.InstDraft
 
+	// 已办撤回：活动槽位（一期）或已归档且下游未人工办理（二期）
+	if workInst.InstanceState == model.InstActive {
+		actives, _ := s.repo.ListActiveTasksByInstance(ctx, workID)
+		for _, t := range actives {
+			if t.TaskType != model.TaskMajor || t.TaskState != model.TaskActive {
+				continue
+			}
+			actors, _ := s.repo.ListTaskActors(ctx, t.ID)
+			for i := range actors {
+				a := &actors[i]
+				if engine.CanWithdrawConsentActor(userID, a, &t, actors, workInst) == nil {
+					detail.CanWithdraw = true
+					detail.WithdrawActorID = a.ID
+					if detail.TaskID == 0 {
+						detail.TaskID = t.ID
+					}
+					break
+				}
+			}
+			if detail.CanWithdraw {
+				break
+			}
+		}
+		if !detail.CanWithdraw {
+			hisActors, _ := s.repo.ListHisActorsByInstance(ctx, workID)
+			for i := range hisActors {
+				a := &hisActors[i]
+				if a.ActorID != userID && a.AgentID != userID {
+					continue
+				}
+				if a.ActorState != model.ActorAgree {
+					continue
+				}
+				if s.canWithdrawHisActor(ctx, userID, a.ID) {
+					detail.CanWithdraw = true
+					detail.WithdrawActorID = a.ID
+					detail.WithdrawHisTaskID = a.HisTaskID
+					break
+				}
+			}
+		}
+	}
+
 	appendComments := func(id uint64) {
 		comments, _ := s.repo.ListInstanceComments(ctx, id)
 		for _, c := range comments {
@@ -2122,6 +2236,33 @@ func (s *FlowService) Revoke(ctx context.Context, req *dto.RevokeRequest, userID
 		s.checkParentResume(ctx, inst)
 	}
 	return nil
+}
+
+// WithdrawConsent 已办撤回：收回同意意见，槽位回到待办（表单不回滚）
+func (s *FlowService) WithdrawConsent(ctx context.Context, req *dto.WithdrawConsentRequest, userID uint64) error {
+	if req.HisTaskID > 0 {
+		ha, err := s.repo.GetHisTaskActor(ctx, req.ActorID)
+		if err != nil {
+			return fmt.Errorf("办理记录不存在")
+		}
+		if ha.HisTaskID != req.HisTaskID {
+			return fmt.Errorf("办理记录不匹配")
+		}
+		return s.engine().WithdrawConsentFromHis(ctx, ha.ID, userID)
+	}
+	actor, err := s.repo.GetTaskActor(ctx, req.ActorID)
+	if err != nil {
+		// 列表偶发未带 hisTaskId：尝试按历史参与人撤回
+		if ha, e2 := s.repo.GetHisTaskActor(ctx, req.ActorID); e2 == nil {
+			return s.engine().WithdrawConsentFromHis(ctx, ha.ID, userID)
+		}
+		return fmt.Errorf("办理记录不存在")
+	}
+	task, err := s.repo.GetTask(ctx, actor.TaskID)
+	if err != nil {
+		return fmt.Errorf("节点已流转，无法撤回")
+	}
+	return s.engine().WithdrawConsent(ctx, task.ID, actor.ID, userID)
 }
 
 func (s *FlowService) Transfer(ctx context.Context, req *dto.TransferRequest, userID uint64) error {

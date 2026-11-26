@@ -128,7 +128,7 @@ func resolveAPIPaths(menuPath string) []string {
 		}
 	case "/system/file":
 		return []string{"/api/v1/file"}
-	case "/system/sysconfig", "/system/config":
+	case "/system/sysconfig", "/system/config", "/system/infra":
 		return []string{"/api/v1/sysconfig"}
 	case "/system/dict":
 		// 覆盖 /dict/type/* 与 /dict/data/*
@@ -155,6 +155,13 @@ func resolveAPIPaths(menuPath string) []string {
 			"/api/v1/flow/approve/terminate",
 			"/api/v1/flow/approve/admin-transfer",
 			"/api/v1/flow/approve/comment",
+		}
+	case "/flow/approve/approved":
+		return []string{
+			"/api/v1/flow/approve/approved",
+			"/api/v1/flow/approve/instance",
+			"/api/v1/flow/approve/comment",
+			"/api/v1/flow/approve/withdraw",
 		}
 	default:
 		return []string{"/api/v1" + menuPath}

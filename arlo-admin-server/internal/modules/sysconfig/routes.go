@@ -24,7 +24,11 @@ func RegisterRoutes(r *gin.RouterGroup, enforcer *casbinpkg.Enforcer) {
 	authGroup.Use(middleware.JWTAuth(), middleware.CasbinAuth(enforcer))
 	{
 		authGroup.GET("/list", h.List)
-		authGroup.GET("/:key", h.GetByKey) // :key 必须放在 /list、/public 之后
+		// infra 必须在 /:key 之前
+		authGroup.GET("/infra", h.GetInfra)
+		authGroup.PUT("/infra/storage", h.UpdateInfraStorage)
+		authGroup.PUT("/infra/sms", h.UpdateInfraSMS)
+		authGroup.GET("/:key", h.GetByKey)
 		authGroup.POST("", h.Create)
 		authGroup.PUT("", h.Update)
 		authGroup.DELETE("/:id", h.Delete)

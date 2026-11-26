@@ -67,7 +67,7 @@
               >
                 <div class="title" :style="conditionTitleStyle(node)">
                   {{ node.nodeName }}
-                  <div class="level">
+                  <div v-if="props.data.type != 8" class="level">
                     优先级{{ node.priorityLevel }}
                   </div>
                   <div
@@ -310,10 +310,36 @@ const getNodeInfo = () => {
   return obj || {}
 }
 
+function isRunMapped(key: string | undefined): FlowNodeRunState | '' {
+  if (!key) return ''
+  const s = nodeStates.value[key]
+  return s === 'done' || s === 'active' ? s : ''
+}
+
+/** 支路子树是否已有运行态（只扫一层 child，够用；深树靠 nodeStates 全量 key） */
+function branchChildMapped(branch: any): FlowNodeRunState | '' {
+  return isRunMapped(branch?.childNode?.nodeKey)
+}
+
 function runState(node: any): FlowNodeRunState {
-  const key = node?.nodeKey
-  if (!key) return 'pending'
-  return nodeStates.value[key] || 'pending'
+  const mapped = isRunMapped(node?.nodeKey)
+  if (mapped) return mapped
+
+  if (!isReadonly.value || !node || node === props.data) return 'pending'
+
+  const gateType = Number(props.data?.type)
+
+  // 并行分支条：任一支/汇合后下游已执行时，空支路也要标色（并行必走）
+  if (gateType === 8) {
+    const gate = isRunMapped(props.data.nodeKey)
+    if (gate) return gate
+    const after = isRunMapped(props.data.childNode?.nodeKey)
+    if (after) return after === 'active' ? 'done' : after
+    const siblings = Array.isArray(props.data.parallelNodes) ? props.data.parallelNodes : []
+    if (siblings.some((b: any) => !!isRunMapped(b?.nodeKey) || !!branchChildMapped(b))) return 'done'
+  }
+
+  return 'pending'
 }
 
 function titleBg(node: any) {
@@ -382,8 +408,6 @@ const addBranch = (nodes: any) => {
       nodeName: `并行分支${nodes.length + 1}`,
       nodeKey: config.nodeKey(),
       type: 3,
-      priorityLevel: 1,
-      conditionList: [],
     })
   }
   if (type == 9) {
@@ -396,7 +420,9 @@ const addBranch = (nodes: any) => {
     })
   }
 
-  updateLevel(nodes)
+  if (type != 8) {
+    updateLevel(nodes)
+  }
 }
 // 删除分支
 const deleteNodeBranch = (parent: any, nodes: any, index: number) => {
@@ -406,7 +432,9 @@ const deleteNodeBranch = (parent: any, nodes: any, index: number) => {
   } else {
     nodes.splice(index, 1)
   }
-  updateLevel(nodes)
+  if (props.data.type != 8) {
+    updateLevel(nodes)
+  }
 }
 
 // 更新分支优先级

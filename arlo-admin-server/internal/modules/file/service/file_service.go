@@ -23,36 +23,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// FileService 文件服务
+// FileService 文件服务（驱动/限制走 storage.Default，支持热更新）
 type FileService struct {
-	repo        *repository.FileRepository
-	driver      storage.Driver // 存储驱动（本地/OSS/...）
-	maxSize     int64          // 最大上传大小(字节)
-	allowedExts map[string]struct{}
-}
-
-// 未配置 allowedExts 时的默认白名单（不含可执行/脚本类）
-var defaultAllowedExts = []string{
-	"jpg", "jpeg", "png", "gif", "webp", "bmp", "ico", "svg",
-	"mp3", "wav", "mp4", "webm", "mov", "avi",
-	"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "md",
-	"zip", "rar", "7z",
+	repo *repository.FileRepository
 }
 
 // NewFileService 创建 FileService
-func NewFileService(repo *repository.FileRepository, driver storage.Driver, maxSize int64, allowedExts []string) *FileService {
-	exts := allowedExts
-	if len(exts) == 0 {
-		exts = defaultAllowedExts
-	}
-	set := make(map[string]struct{}, len(exts))
-	for _, e := range exts {
-		e = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(e), "."))
-		if e != "" {
-			set[e] = struct{}{}
-		}
-	}
-	return &FileService{repo: repo, driver: driver, maxSize: maxSize, allowedExts: set}
+func NewFileService(repo *repository.FileRepository) *FileService {
+	return &FileService{repo: repo}
 }
 
 // Upload 上传文件；isPublic=true 时标记为公开可匿名访问
@@ -63,8 +41,9 @@ func (s *FileService) Upload(ctx context.Context, fileHeader *multipart.FileHead
 	}
 
 	// 2. 校验文件大小
-	if s.maxSize > 0 && fileHeader.Size > s.maxSize {
-		return nil, fmt.Errorf("文件大小超过限制 (%dMB)", s.maxSize>>20)
+	maxSize := storage.Default.MaxSize()
+	if maxSize > 0 && fileHeader.Size > maxSize {
+		return nil, fmt.Errorf("文件大小超过限制 (%dMB)", maxSize>>20)
 	}
 
 	// 3. 计算 MD5
@@ -111,7 +90,8 @@ func (s *FileService) Upload(ctx context.Context, fileHeader *multipart.FileHead
 	}
 	defer src2.Close()
 
-	if err := s.driver.Save(ctx, storageKey, src2); err != nil {
+	driver := storage.Default.Driver()
+	if err := driver.Save(ctx, storageKey, src2); err != nil {
 		return nil, fmt.Errorf("存储文件失败: %w", err)
 	}
 
@@ -136,7 +116,7 @@ func (s *FileService) Upload(ctx context.Context, fileHeader *multipart.FileHead
 
 	if err := s.repo.Create(ctx, file); err != nil {
 		// 入DB失败，回滚存储
-		s.driver.Remove(ctx, storageKey)
+		_ = driver.Remove(ctx, storageKey)
 		return nil, fmt.Errorf("保存文件记录失败: %w", err)
 	}
 
@@ -149,7 +129,7 @@ func (s *FileService) validateExt(filename string) error {
 	if ext == "" {
 		return errors.New("不允许上传无扩展名的文件")
 	}
-	if _, ok := s.allowedExts[ext]; !ok {
+	if !storage.Default.AllowExt(ext) {
 		return fmt.Errorf("不允许上传 .%s 类型文件", ext)
 	}
 	return nil
@@ -172,7 +152,7 @@ func (s *FileService) OpenByAccessKey(ctx context.Context, accessKey string) (*m
 		}
 		return nil, nil, err
 	}
-	reader, err := s.driver.Open(ctx, file.Path)
+	reader, err := storage.Default.Driver().Open(ctx, file.Path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("文件已被删除")
 	}
@@ -212,7 +192,7 @@ func (s *FileService) Delete(ctx context.Context, id uint64) error {
 	}
 
 	// 删除存储文件（忽略错误，不阻塞DB操作）
-	_ = s.driver.Remove(ctx, file.Path)
+	_ = storage.Default.Driver().Remove(ctx, file.Path)
 
 	return nil
 }

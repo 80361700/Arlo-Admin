@@ -42,12 +42,16 @@ const cacheTTL = 30 * time.Minute
 
 // ConfigService 配置服务
 type ConfigService struct {
-	repo *repository.ConfigRepository
+	repo         *repository.ConfigRepository
+	resourceRepo *repository.ResourceRepository
 }
 
 // NewConfigService 创建 ConfigService
 func NewConfigService(repo *repository.ConfigRepository) *ConfigService {
-	return &ConfigService{repo: repo}
+	return &ConfigService{
+		repo:         repo,
+		resourceRepo: repository.NewResourceRepository(),
+	}
 }
 
 // List 配置列表
@@ -272,7 +276,6 @@ func (s *ConfigService) Update(ctx context.Context, req *dto.UpdateConfigRequest
 		}
 		return nil, err
 	}
-
 	oldKey := config.Key
 	if req.Key != oldKey {
 		exists, err := s.repo.ExistsByKey(ctx, req.Key, req.ID)
@@ -317,7 +320,6 @@ func (s *ConfigService) Delete(ctx context.Context, id uint64) error {
 		}
 		return err
 	}
-
 	s.invalidateCache(ctx, config.Key)
 	return s.repo.Delete(ctx, id)
 }

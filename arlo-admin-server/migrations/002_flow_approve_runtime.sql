@@ -449,11 +449,6 @@ INSERT INTO `sys_menu` (`id`, `parent_id`, `name`, `type`, `path`, `component`, 
 SELECT 229, 230, '已审批', 2, '/flow/approve/approved', 'flow/approve/approved/index', 'CircleCheck', 6, 'flow:approve:approved', 1, 1, 1, NOW(3), NOW(3), NULL
 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `sys_menu` WHERE `id` = 229);
 
--- 审批详情：隐藏路由（启用但不在侧栏显示）
-INSERT INTO `sys_menu` (`id`, `parent_id`, `name`, `type`, `path`, `component`, `icon`, `sort`, `permission`, `status`, `visible`, `keep_alive`, `created_at`, `updated_at`, `deleted_at`)
-SELECT 225, 230, '审批详情', 2, '/flow/approve/detail', 'flow/approve/detail/index', '', 99, 'flow:approve:todo', 1, 0, 1, NOW(3), NOW(3), NULL
-FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `sys_menu` WHERE `id` = 225);
-
 UPDATE `sys_menu`
 SET `parent_id` = 230,
     `name` = '发起审批',
@@ -474,16 +469,9 @@ SET `parent_id` = 230,
     `updated_at` = NOW(3)
 WHERE `id` = 221;
 
-UPDATE `sys_menu`
-SET `status` = 1,
-    `visible` = 0,
-    `parent_id` = 230,
-    `path` = '/flow/approve/detail',
-    `component` = 'flow/approve/detail/index',
-    `permission` = 'flow:approve:todo',
-    `sort` = 99,
-    `updated_at` = NOW(3)
-WHERE `id` = 225;
+-- 审批详情整页已废弃（列表内详情）；清理遗留菜单 225
+DELETE FROM `sys_role_menu` WHERE `menu_id` = 225;
+DELETE FROM `sys_menu` WHERE `id` = 225;
 
 INSERT INTO `sys_menu` (`id`, `parent_id`, `name`, `type`, `path`, `component`, `icon`, `sort`, `permission`, `status`, `visible`, `keep_alive`, `created_at`, `updated_at`, `deleted_at`)
 SELECT 222, 220, '发起', 3, '', '', '', 1, 'flow:approve:launch', 1, 1, 1, NOW(3), NOW(3), NULL

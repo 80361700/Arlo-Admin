@@ -24,6 +24,7 @@ type Driver interface {
 //
 // driver=local  → LocalDriver（本地磁盘）
 // driver=oss    → OSSDriver（阿里云OSS）
+// driver=minio  → MinIODriver（MinIO / S3 兼容）
 // 其他值       → 返回 error
 func NewDriver(cfg *config.StorageConfig) (Driver, error) {
 	switch cfg.Driver {
@@ -31,6 +32,8 @@ func NewDriver(cfg *config.StorageConfig) (Driver, error) {
 		return NewLocalDriver(cfg.Local.Path), nil
 	case "oss":
 		return NewOSDriver(&cfg.OSS)
+	case "minio":
+		return NewMinIODriver(&cfg.MinIO)
 	default:
 		return nil, fmt.Errorf("unsupported storage driver: %s", cfg.Driver)
 	}
