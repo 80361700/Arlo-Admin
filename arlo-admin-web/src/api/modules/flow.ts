@@ -467,6 +467,8 @@ export interface InstanceDetail {
   canAdminTransfer?: boolean
   canCc: boolean
   canComment: boolean
+  /** 审批中但无活动待办（推进失败空壳） */
+  hollow?: boolean
   canWithdraw?: boolean
   withdrawActorId?: number
   withdrawHisTaskId?: number

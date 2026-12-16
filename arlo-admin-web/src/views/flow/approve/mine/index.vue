@@ -89,6 +89,15 @@
               <el-tabs v-model="activeTab" class="detail-tabs">
                 <el-tab-pane label="审批信息" name="info">
                   <div class="tab-scroll">
+                    <el-alert
+                      v-if="detail?.hollow"
+                      type="warning"
+                      :closable="false"
+                      show-icon
+                      title="该申请已卡住：审批中但没有待办（当前节点为空）"
+                      description="常见原因：条件分支里的「审核人」是指定成员却未配置人员——发起时不会弹出选人。请撤销本单，在流程设计中为该节点指定成员，或改为「发起人自选」后重新发起。"
+                      style="margin-bottom: 12px"
+                    />
                     <div class="block">
                       <ApproveFormBlock
                         ref="formBlockRef"

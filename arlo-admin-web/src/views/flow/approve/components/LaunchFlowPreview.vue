@@ -48,7 +48,10 @@
           </div>
 
           <div v-else-if="assigneeDesc[v.nodeKey]" class="desc">
-            <el-tag type="info" effect="plain">{{ assigneeDesc[v.nodeKey] }}</el-tag>
+            <el-tag
+              :type="String(assigneeDesc[v.nodeKey]).includes('未配置') ? 'danger' : 'info'"
+              effect="plain"
+            >{{ assigneeDesc[v.nodeKey] }}</el-tag>
           </div>
         </template>
       </el-timeline-item>
@@ -184,30 +187,43 @@ function fillNodeMeta(config: any) {
       const setType = Number(config.setType)
       const level = Number(config.examineLevel) || 1
       switch (setType) {
-        case 1:
-          ensureAssignee(config.nodeKey, {
-            type: 1,
-            kind: 'assignee',
-            nodeType: 1,
-            assignees: config.nodeAssigneeList,
-            disabled: true,
-          })
+        case 1: {
+          const list = Array.isArray(config.nodeAssigneeList) ? config.nodeAssigneeList : []
+          if (list.length) {
+            ensureAssignee(config.nodeKey, {
+              type: 1,
+              kind: 'assignee',
+              nodeType: 1,
+              assignees: list,
+              disabled: true,
+            })
+          } else if (!assigneeDesc.value[config.nodeKey]) {
+            // 指定成员未配置：发起时不能选人，进入该节点会失败
+            assigneeDesc.value[config.nodeKey] = '未配置审批人（请改流程设计）'
+          }
           break
+        }
         case 2:
           if (!assigneeDesc.value[config.nodeKey]) {
             assigneeDesc.value[config.nodeKey] =
               level === 1 ? '直接主管' : `发起人的第${level}级主管`
           }
           break
-        case 3:
-          ensureAssignee(config.nodeKey, {
-            type: 3,
-            kind: 'assignee',
-            nodeType: 1,
-            assignees: config.nodeAssigneeList,
-            disabled: true,
-          })
+        case 3: {
+          const list = Array.isArray(config.nodeAssigneeList) ? config.nodeAssigneeList : []
+          if (list.length) {
+            ensureAssignee(config.nodeKey, {
+              type: 3,
+              kind: 'assignee',
+              nodeType: 1,
+              assignees: list,
+              disabled: true,
+            })
+          } else if (!assigneeDesc.value[config.nodeKey]) {
+            assigneeDesc.value[config.nodeKey] = '未配置角色（请改流程设计）'
+          }
           break
+        }
         case 4: {
           const selectMode = Number(config.selectMode) || 1
           const candidates = config.nodeCandidate?.assignees || []

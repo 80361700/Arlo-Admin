@@ -288,6 +288,8 @@ type InstanceDetail struct {
 	CanAdminTransfer bool                     `json:"canAdminTransfer"` // 流程监控：管理员转办
 	CanCc            bool                     `json:"canCc"`            // 运行时补抄送
 	CanComment       bool                     `json:"canComment"`       // 可评论
+	// Hollow：审批中但无任何活动待办（推进失败空壳，常见于指定成员未配置）
+	Hollow bool `json:"hollow,omitempty"`
 	CanWithdraw      bool                     `json:"canWithdraw"`      // 已办撤回（同节点未流转 / 下游未人工办理）
 	WithdrawActorID  uint64                   `json:"withdrawActorId,omitempty"`
 	WithdrawHisTaskID uint64                  `json:"withdrawHisTaskId,omitempty"` // >0 表示二期已归档撤回

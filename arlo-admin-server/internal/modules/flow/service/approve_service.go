@@ -249,6 +249,65 @@ func collectSelectionNodes(root *engine.Node) []dto.LaunchSelectionNode {
 	return out
 }
 
+// validateDesignatedAssignees 指定成员/角色节点必须在设计器配好人，否则进入该节点会推进失败留下空壳
+func validateDesignatedAssignees(root *engine.Node) error {
+	var walk func(n *engine.Node) error
+	walk = func(n *engine.Node) error {
+		if n == nil {
+			return nil
+		}
+		if n.Type == engine.NodeApproval {
+			name := strings.TrimSpace(n.NodeName)
+			if name == "" {
+				name = n.NodeKey
+			}
+			setType := n.SetType
+			if setType == 0 {
+				setType = 1 // 与引擎 ResolveAssignees 默认一致
+			}
+			switch setType {
+			case 1:
+				if len(n.NodeAssigneeList) == 0 {
+					return fmt.Errorf("节点「%s」为指定成员但未配置人员；请在流程设计中指定审批人，或改为发起人自选/角色/主管", name)
+				}
+			case 3:
+				if len(n.NodeAssigneeList) == 0 {
+					return fmt.Errorf("节点「%s」为指定角色但未配置角色；请在流程设计中选择角色", name)
+				}
+			}
+		}
+		if err := walk(n.ChildNode); err != nil {
+			return err
+		}
+		for _, c := range n.ConditionNodes {
+			if err := walk(c); err != nil {
+				return err
+			}
+			if err := walk(c.ChildNode); err != nil {
+				return err
+			}
+		}
+		for _, c := range n.ParallelNodes {
+			if err := walk(c); err != nil {
+				return err
+			}
+			if err := walk(c.ChildNode); err != nil {
+				return err
+			}
+		}
+		for _, c := range n.InclusiveNodes {
+			if err := walk(c); err != nil {
+				return err
+			}
+			if err := walk(c.ChildNode); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk(root)
+}
+
 // validateLaunchCandidates 发起人自选：人数/角色模式 + 候选名单
 func validateLaunchCandidates(root *engine.Node, req *dto.LaunchRequest) error {
 	var walk func(n *engine.Node) error
@@ -329,9 +388,12 @@ func (s *FlowService) Launch(ctx context.Context, req *dto.LaunchRequest, userID
 		return 0, fmt.Errorf("无权发起该流程")
 	}
 
-	// 校验发起人自选节点（暂存跳过）
+	// 校验发起人自选 + 指定成员/角色是否已配置（暂存跳过）
 	if !req.SaveAsDraft {
 		if mc, e := engine.ParseModel(p.ModelContent); e == nil {
+			if err := validateDesignatedAssignees(mc.NodeConfig); err != nil {
+				return 0, err
+			}
 			for _, sel := range collectSelectionNodes(mc.NodeConfig) {
 				if !sel.Required {
 					continue
@@ -447,6 +509,10 @@ func (s *FlowService) Launch(ctx context.Context, req *dto.LaunchRequest, userID
 	}
 
 	if err := s.engine().Start(ctx, inst, sel); err != nil {
+		// Start 先落库再推进；失败时删掉空壳，避免「审批中、无当前节点、无待办」卡死
+		if inst.ID > 0 {
+			_ = s.repo.DeleteInstanceHard(ctx, inst.ID)
+		}
 		return 0, err
 	}
 	if err := s.bootstrapSubProcesses(ctx, inst.ID, userID, userName); err != nil {
@@ -521,6 +587,9 @@ func (s *FlowService) ActivateDraft(ctx context.Context, req *dto.ActivateDraftR
 	}
 
 	if mc, e := engine.ParseModel(inst.ModelContent); e == nil {
+		if err := validateDesignatedAssignees(mc.NodeConfig); err != nil {
+			return err
+		}
 		for _, n := range collectSelectionNodes(mc.NodeConfig) {
 			if !n.Required {
 				continue
@@ -1663,12 +1732,20 @@ func (s *FlowService) GetInstanceDetail(ctx context.Context, instanceID, userID 
 		detail.RollbackTargets = append([]dto.RejectTarget{}, detail.RejectTargets...)
 	}
 
+	// 空壳：审批中却无活动待办（发起推进失败残留）
+	if workInst.InstanceState == model.InstActive {
+		if actives, e := s.repo.ListActiveTasksByInstance(ctx, workID); e == nil && len(actives) == 0 {
+			detail.Hollow = true
+		}
+	}
+
 	// 撤销 / 催办：仍仅发起人（管理员干预走「流程监控」终止/转办）
 	detail.CanRevoke = viewInst.InstanceState == model.InstActive &&
 		viewInst.CreateID == userID &&
 		engine.ProcessSettingBool(viewInst, "allowRevocation", true)
 	detail.CanUrge = viewInst.InstanceState == model.InstActive &&
-		(viewInst.CreateID == userID || detail.CanConsent)
+		(viewInst.CreateID == userID || detail.CanConsent) &&
+		!detail.Hollow // 空壳无待办，催办无意义
 	isMgr := s.isInstanceProcessManager(ctx, userID, viewInst)
 	detail.CanTerminate = viewInst.InstanceState == model.InstActive && isMgr
 	if detail.CanTerminate {
